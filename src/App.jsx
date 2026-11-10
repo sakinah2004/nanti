@@ -38,17 +38,59 @@ function Toast({ message, close }) {
   return message ? <div className="toast" role="status"><Check size={17} />{message}<button aria-label="Dismiss" onClick={close}><X size={16}/></button></div> : null;
 }
 
-function AuthScreen({ pendingUrl }) {
+function SetNewPassword({ onDone, onCancel }) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async e => {
+    e.preventDefault(); setError('');
+    if (password.length < 6) return setError('Password minimal 6 karakter.');
+    if (password !== confirm) return setError('Kedua password harus sama.');
+    setBusy(true);
+    try {
+      const { error: err } = await supabase.auth.updateUser({ password });
+      if (err) throw err;
+      onDone();
+    } catch (err) { setError(err.message || 'Gagal menyimpan password baru.'); }
+    finally { setBusy(false); }
+  };
+  return <div className="setup-page">
+    <div className="setup-head"><Brand/><button className="tiny-link" onClick={onCancel}><LogOut size={15}/> Batal</button></div>
+    <div className="setup-card">
+      <span className="eyebrow text-pink">PASSWORD BARU</span>
+      <h1>Buat password<br/><em>baru.</em></h1>
+      <p className="muted">Masukkan password baru untuk akunmu. Setelah disimpan, kamu langsung masuk.</p>
+      <form className="auth-form" onSubmit={submit} style={{textAlign:'left'}}>
+        <label>Password baru<input type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} placeholder="Minimal 6 karakter" /></label>
+        <label>Ulangi password<input type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} required minLength={6} placeholder="Ketik sekali lagi" /></label>
+        {error && <div className="alert alert--error">{error}</div>}
+        <button disabled={busy} className="btn btn-primary btn-wide" type="submit">{busy ? 'Menyimpan...' : 'Simpan password baru'} <ArrowRight size={18}/></button>
+      </form>
+    </div>
+  </div>;
+}
+
+function AuthScreen({ pendingUrl, initialError = '' }) {
   const [mode, setMode] = useState('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
   const onSubmit = async (e) => {
     e.preventDefault(); setBusy(true); setError(''); setMessage('');
     try {
+      if (mode === 'forgot') {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/` });
+        if (error) {
+          if (/rate limit|security purposes/i.test(error.message)) throw new Error('Terlalu sering meminta email. Tunggu beberapa menit, lalu coba lagi.');
+          throw error;
+        }
+        setMessage('Kalau email itu terdaftar, link untuk membuat password baru sudah dikirim. Cek inbox dan folder spam, lalu buka link-nya di perangkat ini.');
+        return;
+      }
       if (mode === 'signup') {
         if (!name.trim()) throw new Error('Isi nama panggilanmu dulu, ya.');
         const { data, error } = await supabase.auth.signUp({
@@ -64,6 +106,20 @@ function AuthScreen({ pendingUrl }) {
       }
     } catch(err) { setError(err.message || 'Gagal masuk. Coba lagi.'); }
     finally { setBusy(false); }
+  };
+  const signInGoogle = async () => {
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          // Parameter ?join= dan ?save= ikut terbawa supaya undangan dan Share tidak hilang.
+          redirectTo: `${window.location.origin}${window.location.pathname}${window.location.search}`,
+          queryParams: { prompt: 'select_account' }
+        }
+      });
+      if (error) throw error;
+    } catch (err) { setError(err.message || 'Gagal membuka login Google.'); setBusy(false); }
   };
   return <div className="auth-page">
     <div className="auth-visual">
@@ -82,18 +138,26 @@ function AuthScreen({ pendingUrl }) {
       <div className="auth-mobile-brand"><Brand/></div>
       <div className="auth-content">
         <span className="eyebrow text-pink">WELCOME TO <span style={{textTransform:'none',letterSpacing:0,fontSize:'1.3em'}}>nanti.</span> ♡</span>
-        <h2>{mode === 'signup' ? 'Start your little story.' : 'Love seeing you here.'}</h2>
-        <p className="muted auth-sub">{mode === 'signup' ? 'Buat akun pribadi untuk wishlist yang akan kalian isi berdua.' : 'Login dulu, lalu lanjut menabung ide dating.'}</p>
+        <h2>{mode === 'signup' ? 'Start your little story.' : mode === 'forgot' ? 'Lupa password?' : 'Love seeing you here.'}</h2>
+        <p className="muted auth-sub">{mode === 'signup' ? 'Buat akun pribadi untuk wishlist yang akan kalian isi berdua.' : mode === 'forgot' ? 'Masukkan email akunmu. Kami kirim link untuk membuat password baru.' : 'Login dulu, lalu lanjut menabung ide dating.'}</p>
         {pendingUrl && <div className="share-notice"><LinkIcon size={16}/>Link yang kamu share siap disimpan setelah login.</div>}
         <form onSubmit={onSubmit} className="auth-form">
           {mode === 'signup' && <label>Nama panggilan<input autoComplete="nickname" value={name} onChange={e => setName(e.target.value)} required maxLength={40} placeholder="Kamu mau dipanggil apa?" /></label>}
           <label>Email<input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required placeholder="you@example.com" /></label>
-          <label>Password<input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} required minLength={6} placeholder="Minimal 6 karakter" /></label>
+          {mode !== 'forgot' && <label>Password<input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} required minLength={6} placeholder="Minimal 6 karakter" /></label>}
+          {mode === 'signin' && <button type="button" className="text-button" style={{alignSelf:'flex-end',marginTop:-8}} onClick={() => { setMode('forgot'); setError(''); setMessage(''); }}>Lupa password?</button>}
           {error && <div className="alert alert--error">{error}</div>}
           {message && <div className="alert alert--success">{message}</div>}
-          <button disabled={busy} className="btn btn-primary btn-wide" type="submit">{busy ? 'Memproses...' : mode === 'signup' ? 'Create an account' : 'Sign in'} <ArrowRight size={18}/></button>
+          <button disabled={busy} className="btn btn-primary btn-wide" type="submit">{busy ? 'Memproses...' : mode === 'signup' ? 'Create an account' : mode === 'forgot' ? 'Kirim link reset' : 'Sign in'} <ArrowRight size={18}/></button>
         </form>
-        <div className="auth-switch">{mode === 'signin' ? 'Belum punya akun?' : 'Sudah punya akun?'} <button className="text-button" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage(''); }}>{mode === 'signin' ? 'Sign up' : 'Sign in'}</button></div>
+        {mode !== 'forgot' && <>
+          <div style={{display:'flex',alignItems:'center',gap:12,margin:'20px 0 14px',color:'#b5a6ab',fontSize:11}}><span style={{flex:1,height:1,background:'#f0e4e3'}}></span>atau<span style={{flex:1,height:1,background:'#f0e4e3'}}></span></div>
+          <button type="button" disabled={busy} onClick={signInGoogle} className="btn btn-ghost btn-wide" style={{border:'1px solid #ecdfe0',background:'#fff'}}>
+            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.4z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
+            Lanjutkan dengan Google
+          </button>
+        </>}
+        <div className="auth-switch">{mode === 'forgot' ? 'Ingat passwordnya?' : mode === 'signin' ? 'Belum punya akun?' : 'Sudah punya akun?'} <button className="text-button" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage(''); }}>{mode === 'signin' ? 'Sign up' : 'Sign in'}</button></div>
         <div className="auth-privacy"><LockKeyhole size={14}/> Private by default. Just the two of you.</div>
       </div>
     </div>
@@ -164,13 +228,13 @@ function FormModal({ initial, onClose, onSave, busy }) {
   };
   return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div className="modal-top"><div><span className="eyebrow text-pink">LITTLE ADVENTURES</span><h2 id="modal-title">{editing ? 'Edit this place' : 'Save a new place'} <span>♡</span></h2></div><button aria-label="Close" className="icon-button" onClick={onClose}><X size={20}/></button></div>
+      <div className="modal-top"><div><span className="eyebrow text-pink">LITTLE ADVENTURES</span><h2 id="modal-title">{editing ? 'Edit tempat' : 'Simpan tempat baru'} <span>♡</span></h2></div><button aria-label="Close" className="icon-button" onClick={onClose}><X size={20}/></button></div>
       <form className="place-form quick-place-form" onSubmit={submit}>
-        <label>Link TikTok, Instagram, atau Google Maps <span className="required">*</span>
+        <label>Link tempatnya <span className="required">*</span>
           <div className="input-icon"><LinkIcon size={17}/><input type="url" autoFocus placeholder="Tempel link tempat di sini…" required disabled={editing} value={url} onChange={e=>setUrl(e.target.value)} onBlur={tryCover}/></div>
         </label>
         {!editing && <button type="button" className="quick-paste" onClick={pasteLink}>📋 Paste link from clipboard</button>}
-        {!editing && <p className="quick-place-hint">Cukup tempel link dan simpan. Cover akan dicari otomatis jika tersedia.</p>}
+        {!editing && <p className="quick-place-hint">Dari TikTok, Instagram, Threads, atau Google Maps. Cukup tempel link lalu simpan — cover dicari otomatis jika tersedia.</p>}
         <button type="button" className="memory-more-toggle" aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)}>{advanced?'− Tutup detail':'+ Tambahkan nama / lokasi (opsional)'}</button>
         {advanced && <div className="quick-place-extras">
           <label>Nama tempat<input maxLength={160} placeholder="Misalnya: hidden café di Bandung" value={title} onChange={e=>setTitle(e.target.value)}/></label>
@@ -186,7 +250,7 @@ function FormModal({ initial, onClose, onSave, busy }) {
           {previewStatus && <p className="muted">{previewStatus}</p>}
         </div>}
         {error && <div className="alert alert--error">{error}</div>}
-        <div className="modal-actions"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button disabled={busy} className="btn btn-primary" type="submit">{busy ? 'Saving...' : editing?'Save changes':'Save to NANTI ♡'} <Heart size={16}/></button></div>
+        <div className="modal-actions"><button type="button" className="btn btn-ghost" onClick={onClose}>Batal</button><button disabled={busy} className="btn btn-primary" type="submit">{busy ? 'Menyimpan...' : editing?'Simpan perubahan':'Simpan'} <Heart size={16}/></button></div>
       </form>
     </div>
   </div>;
@@ -223,7 +287,18 @@ function Dashboard({ user, profile, pair, members, places, memories, photos = []
   const [showInvite, setShowInvite] = useState(false);
   const [toast, setToast] = useState(notice);
   const [busy, setBusy] = useState(false);
-  const [mobileMenu, setMobileMenu] = useState(false);
+  const go = target => {
+    if (target === section) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    window.history.pushState({ section: target }, '');
+    setSection(target);
+    window.scrollTo({ top: 0 });
+  };
+  useEffect(() => {
+    window.history.replaceState({ section: 'places' }, '');
+    const onPop = e => { setSection(e.state?.section || 'places'); window.scrollTo({ top: 0 }); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const stats = useMemo(() => ({
     want: places.filter(p => p.status === 'want').length,
     visited: places.filter(p => p.status === 'visited').length,
@@ -258,15 +333,24 @@ function Dashboard({ user, profile, pair, members, places, memories, photos = []
     setToast('Backup CSV downloaded ♡');
   };
   const copy = async value => { try { await navigator.clipboard.writeText(value); setToast('Copied to clipboard ♡'); } catch { setToast('Gagal menyalin. Salin teks secara manual.'); } };
-  if (section === 'map') return <div className="app-shell app-transition"><OurMap places={places} memories={memories} onBack={()=>setSection('places')} onEdit={place=>{setSection('places');setModal(place)}}/></div>;
-  if (section === 'memories') return <div className="app-shell app-transition"><header className="site-header"><div className="header-inner"><Brand/><nav className="desktop-nav"><button className="nav-link" onClick={() => setSection('places')}>Our places</button><button className="nav-link active">Our memories ♡</button></nav><button className="header-new-btn" onClick={() => setSection('places')}>Our places</button></div></header><Memories memories={memories} places={places} photos={photos} user={user} members={members} onPhotosChange={onPhotosChange} onDriveConnected={onDriveConnected} onUpdatePlace={onEdit} onSave={onSaveMemory} onDelete={onDeleteMemory} onBack={() => setSection('places')} isDemo={isDemo}/></div>;
   return <div className="app-shell">
     {isDemo && <div className="demo-banner">✦ MODE PREVIEW — Data ini contoh dan tidak tersimpan online. Hubungkan Supabase untuk versi sungguhan. <a href="#setup-notes">Cara setup</a></div>}
-    <header className="site-header"><div className="header-inner"><Brand/><nav className="desktop-nav"><button className="nav-link active">Our places <span>♡</span></button><button className="nav-link" onClick={() => setSection('memories')}>Our memories</button><button className="nav-link" onClick={() => setSection('map')}>Our map</button><button className="nav-link" onClick={() => setShowInvite(true)}>Our space</button></nav><div className="header-actions"><div className="members-avatars" title="Just the two of you">{members.map((m,i) => <div key={m.id} className={`avatar avatar--${i}`}>{(m.display_name || '♡').charAt(0).toUpperCase()}</div>)}{members.length === 1 && <div className="avatar avatar--empty">+</div>}</div><button className="header-new-btn" onClick={() => setModal({})}><Plus size={17}/>Add a place</button><button onClick={() => setMobileMenu(!mobileMenu)} className="icon-button menu-btn" aria-label="Menu"><Menu size={22}/></button></div></div></header>
-    {mobileMenu && <div className="mobile-popover"><button onClick={() => { setShowInvite(true); setMobileMenu(false); }}><UsersRound size={17}/> Our space</button><button onClick={() => { setSection('memories'); setMobileMenu(false); }}><Heart size={17}/> Our memories</button><button onClick={() => { setSection('map'); setMobileMenu(false); }}><MapPin size={17}/> Our map</button><button onClick={onSignOut}><LogOut size={17}/> Sign out</button></div>}
-    <main className="main-container">
+    <header className="site-header"><div className="header-inner"><Brand/>
+      <nav className="desktop-nav" aria-label="Menu utama">
+        <button className={`nav-link ${section === 'places' ? 'active' : ''}`} onClick={() => go('places')}>Our places</button>
+        <button className={`nav-link ${section === 'memories' ? 'active' : ''}`} onClick={() => go('memories')}>Our memories</button>
+        <button className={`nav-link ${section === 'map' ? 'active' : ''}`} onClick={() => go('map')}>Our map</button>
+        <button className="nav-link" onClick={() => setShowInvite(true)}>Our space</button>
+      </nav>
+      <div className="header-actions">
+        <button className="members-avatars" title="Our space" aria-label="Our space" onClick={() => setShowInvite(true)} style={{background:'none',border:0,padding:0,cursor:'pointer'}}>{members.map((m,i) => <div key={m.id} className={`avatar avatar--${i}`}>{(m.display_name || '♡').charAt(0).toUpperCase()}</div>)}{members.length === 1 && <div className="avatar avatar--empty">+</div>}</button>
+        <button className="header-new-btn" onClick={() => setModal({})}><Plus size={17}/>Add a place</button>
+      </div></div></header>
+    {section === 'map' && <OurMap places={places} memories={memories} onBack={()=>go('places')} onEdit={place=>{go('places');setModal(place)}}/>}
+    {section === 'memories' && <Memories memories={memories} places={places} photos={photos} user={user} members={members} onPhotosChange={onPhotosChange} onDriveConnected={onDriveConnected} onUpdatePlace={onEdit} onSave={onSaveMemory} onDelete={onDeleteMemory} onBack={() => go('places')} isDemo={isDemo}/>}
+    {section === 'places' && <main className="main-container">
       <section className="hero">
-        <div className="hero-copy"><div className="hero-kicker"><span className="kicker-line"></span> OUR LITTLE CORNER OF THE INTERNET <span>✳</span></div><h1>Places to go.<br/><em>Memories to make.</em></h1><p>Every cute café, hidden gem, and spontaneous adventure — all in one place, just for us.</p><div className="hero-buttons"><button className="btn btn-dark" onClick={() => setModal({})}><Plus size={18}/> Save a new place</button><button className="btn btn-hero-outline" onClick={pickRandom}><Shuffle size={17}/> Pick our next date</button><button className="btn btn-hero-outline" onClick={() => setSection('memories')}><Heart size={17}/> Our Memories</button><button className="btn btn-hero-outline" onClick={() => setSection('map')}><MapPin size={17}/> Our Map</button></div></div>
+        <div className="hero-copy"><div className="hero-kicker"><span className="kicker-line"></span> OUR LITTLE CORNER OF THE INTERNET <span>✳</span></div><h1>Places to go.<br/><em>Memories to make.</em></h1><p>Every cute café, hidden gem, and spontaneous adventure — all in one place, just for us.</p><div className="hero-buttons"><button className="btn btn-dark" onClick={() => setModal({})}><Plus size={18}/> Simpan tempat</button><button className="btn btn-hero-outline" onClick={pickRandom}><Shuffle size={17}/> Acak date</button></div></div>
         <div className="hero-graphic"><div className="hero-orbit hero-orbit--one"></div><div className="hero-orbit hero-orbit--two"></div><span className="graphic-sparkle gs-one">✦</span><span className="graphic-sparkle gs-two">✳</span><div className="hero-polaroid hero-polaroid--back"><span>🌿</span><small>an outdoor adventure</small></div><div className="hero-polaroid hero-polaroid--front"><span>☕</span><small>coffee with you ♡</small></div><div className="hero-ribbon">you + me + everywhere</div></div>
       </section>
       <section className="stats-grid" aria-label="Wishlist statistics"><button className={`stat ${view === 'want' ? 'stat--active' : ''}`} onClick={() => { setView('want'); setCat('All'); setQuery(''); }}><div className="stat-icon stat-icon--rose"><Bookmark size={20}/></div><div><div className="stat-number">{stats.want.toString().padStart(2,'0')}</div><div className="stat-label">Want to go</div></div><ArrowDownRight size={16} className="stat-arrow"/></button><button className={`stat ${view === 'visited' ? 'stat--active' : ''}`} onClick={() => { setView('visited'); setCat('All'); setQuery(''); }}><div className="stat-icon stat-icon--sage"><Check size={20}/></div><div><div className="stat-number">{stats.visited.toString().padStart(2,'0')}</div><div className="stat-label">We've been</div></div><ArrowDownRight size={16} className="stat-arrow"/></button><button className={`stat ${view === 'favorite' ? 'stat--active' : ''}`} onClick={() => { setView('favorite'); setCat('All'); setQuery(''); }}><div className="stat-icon stat-icon--peach"><Heart size={20}/></div><div><div className="stat-number">{stats.favorite.toString().padStart(2,'0')}</div><div className="stat-label">Our favorites</div></div><ArrowDownRight size={16} className="stat-arrow"/></button></section>
@@ -276,11 +360,18 @@ function Dashboard({ user, profile, pair, members, places, memories, photos = []
       {filtered.length ? <div className="places-grid">{filtered.map(place => <PlaceCard key={place.id} place={place} memberName={memberName(place.saved_by)} onEdit={setModal} onToggleFavorite={doFavorite} onToggleVisited={doVisited} onDelete={doRemove} busy={busy}/>)}</div> : <div className="empty-state"><div className="empty-icon">♡</div><h3>{places.length ? 'Nothing here yet.' : 'A whole world to discover.'}</h3><p>{places.length ? 'Coba kategori lain atau tambahkan tempat baru.' : 'Save the first cute place you want to visit together.'}</p><button className="btn btn-primary" onClick={() => setModal({})}><Plus size={17}/> Add your first place</button></div>}
       </section>
       <section className="footer-note"><div><span>✳</span> Every little date counts.</div><p>Made with ♡ for the places we'll go together.</p></section>
-    </main>
-    <footer className="site-footer"><Brand/><span>our next adventure is just around the corner ♡</span><button onClick={onSignOut}><LogOut size={15}/> Sign out</button></footer>
+    </main>}
+    {section === 'places' && <footer className="site-footer"><Brand/><span>our next adventure is just around the corner ♡</span><button onClick={onSignOut}><LogOut size={15}/> Sign out</button></footer>}
+    <nav className="bottom-nav" aria-label="Menu utama">
+      <button className={section === 'places' ? 'active' : ''} onClick={() => go('places')}><Bookmark size={21}/><span>Places</span></button>
+      <button className={section === 'memories' ? 'active' : ''} onClick={() => go('memories')}><Heart size={21}/><span>Memories</span></button>
+      <button className="bottom-nav-add" onClick={() => section === 'memories' ? setQuickMemory({}) : setModal({})} aria-label={section === 'memories' ? 'Tambah kenangan' : 'Simpan tempat baru'}><Plus size={26}/></button>
+      <button className={section === 'map' ? 'active' : ''} onClick={() => go('map')}><MapPin size={21}/><span>Map</span></button>
+      <button onClick={() => setShowInvite(true)}><UsersRound size={21}/><span>Space</span></button>
+    </nav>
     {modal && <FormModal initial={modal} onClose={() => setModal(null)} onSave={doSave} busy={busy}/>} 
     {quickMemory && <MemoryForm initial={quickMemory} places={places} user={user} members={members} isDemo={isDemo} onDriveConnected={onDriveConnected} onPhotosChange={onPhotosChange} onSave={async(fields,existing)=>{const result=await onSaveMemory(fields,existing);setToast('Our memory saved ♡');return result;}} onPartialError={setToast} onUpdatePlace={onEdit} onClose={()=>setQuickMemory(null)}/>} 
-    {showInvite && <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setShowInvite(false)}><div className="modal invite-modal" role="dialog" aria-modal="true"><div className="modal-top"><div><span className="eyebrow text-pink">JUST US TWO</span><h2>Our little space ♡</h2></div><button className="icon-button" onClick={() => setShowInvite(false)} aria-label="Close"><X size={20}/></button></div><div className="invite-heart">💕</div><p className="muted">Kalian punya satu wishlist bersama. Undang pasangan menggunakan link ini, dan minta dia mendaftar dengan akunnya sendiri.</p><div className="invite-members">{members.map(m => <div key={m.id}><div className="avatar">{m.display_name.charAt(0).toUpperCase()}</div><span>{m.display_name}</span><Check size={14}/></div>)}</div><button className="btn btn-ghost btn-wide" onClick={exportCsv} style={{marginBottom: 16}}><Bookmark size={16}/> Download wishlist backup (CSV)</button>{members.length < 2 ? <><label className="invite-code-label">Invite code</label><div className="copy-field"><code>{pair?.invite_code || 'DEMO-CODE'}</code><button onClick={() => copy(pair?.invite_code || 'DEMO-CODE')}><Copy size={18}/></button></div><button className="btn btn-primary btn-wide" onClick={() => copy(inviteUrl || 'Demo: hubungkan Supabase dahulu')}><Copy size={17}/> Copy invitation link</button><small className="muted">Jaga kerahasiaan kode ini. Undangan berlaku untuk 1 pasangan tambahan.</small></> : <div className="alert alert--success">Wishlist sudah lengkap! Just the two of you ♡</div>}</div></div>}
+    {showInvite && <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setShowInvite(false)}><div className="modal invite-modal" role="dialog" aria-modal="true"><div className="modal-top"><div><span className="eyebrow text-pink">JUST US TWO</span><h2>Our little space ♡</h2></div><button className="icon-button" onClick={() => setShowInvite(false)} aria-label="Close"><X size={20}/></button></div><div className="invite-heart">💕</div><p className="muted">Kalian punya satu wishlist bersama. Undang pasangan menggunakan link ini, dan minta dia mendaftar dengan akunnya sendiri.</p><div className="invite-members">{members.map(m => <div key={m.id}><div className="avatar">{m.display_name.charAt(0).toUpperCase()}</div><span>{m.display_name}</span><Check size={14}/></div>)}</div><button className="btn btn-ghost btn-wide" onClick={exportCsv} style={{marginBottom: 16}}><Bookmark size={16}/> Download wishlist backup (CSV)</button>{members.length < 2 ? <><label className="invite-code-label">Invite code</label><div className="copy-field"><code>{pair?.invite_code || 'DEMO-CODE'}</code><button onClick={() => copy(pair?.invite_code || 'DEMO-CODE')}><Copy size={18}/></button></div><button className="btn btn-primary btn-wide" onClick={() => copy(inviteUrl || 'Demo: hubungkan Supabase dahulu')}><Copy size={17}/> Copy invitation link</button><small className="muted">Jaga kerahasiaan kode ini. Undangan berlaku untuk 1 pasangan tambahan.</small></> : <div className="alert alert--success">Wishlist sudah lengkap! Just the two of you ♡</div>}<button className="btn btn-ghost btn-wide" style={{marginTop:14}} onClick={onSignOut}><LogOut size={16}/> Sign out</button></div></div>}
     <Toast message={toast} close={() => setToast('')}/>
   </div>;
 }
@@ -321,6 +412,19 @@ export default function App() {
   const [scopeLoading, setScopeLoading] = useState(false);
   const [pendingUrl, setPendingUrl] = useState(new URLSearchParams(window.location.search).get('save'));
   const savedFromShareRef = useRef(false);
+  const [recovering, setRecovering] = useState(() => /type=recovery/.test(window.location.hash));
+  const [linkError] = useState(() => {
+    const raw = window.location.hash + window.location.search;
+    if (/otp_expired/.test(raw)) return 'Link reset sudah kedaluwarsa atau sudah dipakai. Minta link baru lewat "Lupa password?".';
+    if (/[?&#]error(_description|_code)?=/.test(raw)) return 'Login dengan Google tidak berhasil atau dibatalkan. Coba lagi, atau masuk dengan email dan password.';
+    return '';
+  });
+  useEffect(() => {
+    if (!linkError) return;
+    const params = new URLSearchParams(window.location.search);
+    ['error', 'error_code', 'error_description'].forEach(k => params.delete(k));
+    window.history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params.toString()}` : ''}`);
+  }, [linkError]);
   const uid = session?.user?.id;
 
   useEffect(() => {
@@ -329,6 +433,7 @@ export default function App() {
     supabase.auth.getSession().then(({ data }) => { if (live) { setSession(data.session); setAuthReady(true); } }).catch(() => { if(live) setAuthReady(true); });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
       if(!live) return;
+      if(event === 'PASSWORD_RECOVERY') setRecovering(true);
       if(event === 'SIGNED_OUT') { setProfile(null); setPair(null); setMembers([]); setPlaces([]); setMemories([]); setPhotos([]); }
       setSession(next); setAuthReady(true);
     });
@@ -491,8 +596,11 @@ export default function App() {
   }, [pendingUrl,pair?.id,uid,addPlace]);
 
   if (!isConfigured) return <DemoApp/>;
+  if (recovering && session) return <SetNewPassword
+    onDone={() => { setRecovering(false); window.history.replaceState(null, '', window.location.pathname + window.location.search); setNotice('Password baru tersimpan ♡'); }}
+    onCancel={() => { setRecovering(false); window.history.replaceState(null, '', window.location.pathname + window.location.search); supabase.auth.signOut(); }}/>;
   if (!authReady || (uid && scopeLoading && !profile)) return <Loader/>;
-  if (!session) return <AuthScreen pendingUrl={pendingUrl}/>;
+  if (!session) return <AuthScreen pendingUrl={pendingUrl} initialError={linkError}/>;
   if (error && !profile) return <div className="error-page"><Brand/><div className="alert alert--error">{error}</div><button className="btn btn-primary" onClick={refreshScope}>Try again</button><button className="btn btn-ghost" onClick={() => supabase.auth.signOut()}>Sign out</button></div>;
   if (!profile) return <Loader label="Opening our little space..."/>;
   if (!pair) return <PairSetup onCreated={setupPair} busy={busy} error={error}/>;

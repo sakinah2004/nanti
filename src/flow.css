@@ -1,0 +1,51 @@
+/* nanti. — alur lebih ramah: menu bawah, halaman utama ringkas, Memories lebih tenang */
+.bottom-nav{display:none}
+
+@media(max-width:900px){
+  /* Menu utama pindah ke bawah (mudah dijangkau jempol di HP dan iPad) */
+  .desktop-nav,.menu-btn,.header-new-btn{display:none!important}
+  .header-inner{height:62px}
+  .bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:1fr 1fr 76px 1fr 1fr;align-items:end;
+    padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(255,251,249,.95);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+    border-top:1px solid #f1e3e2;box-shadow:0 -10px 30px rgba(120,70,80,.08)}
+  .bottom-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:none;border:0;color:#9b8e93;
+    font:inherit;font-size:11px;font-weight:700;min-height:50px;padding:4px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .bottom-nav button.active{color:#b95570}
+  .bottom-nav button.active svg{fill:#f7d9e1}
+  .bottom-nav .bottom-nav-add{width:58px;height:58px;min-height:0;padding:0;border-radius:50%;background:#b95570;color:#fff;justify-self:center;align-self:start;
+    margin-top:-24px;box-shadow:0 12px 26px rgba(185,85,112,.4);border:4px solid #fffaf8}
+  .app-shell{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .site-footer{display:none}
+  .toast{bottom:calc(98px + env(safe-area-inset-bottom));right:16px;left:16px;max-width:none}
+
+  /* Halaman utama: langsung ke daftar tempat, bukan ke dekorasi */
+  .hero{grid-template-columns:1fr;min-height:0}
+  .hero-graphic,.hero-kicker,.hero p{display:none}
+  .hero-copy{padding:20px 20px 22px}
+  .hero h1{font-size:28px;margin:0 0 14px}
+  .hero-buttons{display:flex;gap:10px;flex-wrap:nowrap}
+  .hero-buttons .btn{flex:1 1 0;min-width:0;justify-content:center;min-height:48px;padding:0 12px;font-size:13px;white-space:nowrap}
+  .stats-grid{margin-top:14px}
+  .collection-section{padding-top:22px}.collection-heading h2{font-size:24px}
+  .collection-heading p,.collection-heading .eyebrow{display:none}
+  .footer-note{display:none}
+
+  /* Memories & Map: tidak ada kartu pengantar yang makan layar */
+  .memories-intro{padding:20px 22px}
+  .memories-intro .eyebrow,.memories-intro p{display:none}
+  .memories-intro h1{font-size:30px;margin:6px 0 0}
+  .memory-back{display:none}
+  .memories-tabs{position:sticky;top:62px;z-index:15;background:#fffaf8;padding:8px 0}
+}
+
+/* Target sentuh yang nyaman */
+@media(hover:none){
+  .filter-pills button,.memory-filters button,.memories-tabs button{min-height:40px}
+  .card-icon-actions button{min-width:36px;min-height:36px}
+}
+
+/* Perbaikan: animasi masuk halaman tidak boleh memakai "transform" (hanya memudar).
+   Transform yang tertinggal membuat elemen position:fixed (menu bawah, jendela form, toast)
+   menempel ke ujung halaman, bukan ke layar. */
+.app-transition,.app-shell{animation-fill-mode:backwards}
+@keyframes nanti-page-enter{from{opacity:.4}to{opacity:1}}

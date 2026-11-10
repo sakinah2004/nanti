@@ -32,10 +32,10 @@ export function useDriveConnection(onProfileChange){
 }
 
 export function DriveConnect({drive}) {
-  if(!driveConfigured())return <div className="drive-panel-minimal">📷 Foto akan tersedia setelah Google Drive diaktifkan. Gallery dan Calendar tetap bisa digunakan.</div>;
-  if(drive.connected)return <div className="drive-panel-minimal">♡ Google Drive terhubung. Foto siap disimpan.</div>;
-  return <div className="drive-panel-minimal"><span>📷 Hubungkan Google Drive untuk menyimpan foto.</span>
-    <button className="btn btn-ghost" onClick={drive.connect}>Connect Drive</button>
+  // Tampil hanya jika Google Drive sudah diaktifkan tetapi belum tersambung; selain itu tidak perlu mengganggu.
+  if(!driveConfigured()||drive.connected)return null;
+  return <div className="drive-panel-minimal"><span>📷 Mau simpan foto kenangan? Hubungkan Google Drive (opsional).</span>
+    <button className="btn btn-ghost" onClick={drive.connect}>Hubungkan</button>
     {drive.error&&<small className="drive-error">{drive.error}</small>}
   </div>;
 }
